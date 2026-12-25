@@ -1010,7 +1010,7 @@
             📥 استيراد نسخة احتياطية
             <input type="file" id="importJsonInput" accept=".json" class="hidden" />
           </label>
-          <button id="resetDemoBtn" class="btn btn-danger btn-sm">↺ إعادة ضبط البيانات التجريبية</button>
+          <button id="resetDemoBtn" class="btn btn-outline btn-sm">↺ إعادة ضبط الحسابات الافتراضية</button>
         </div>
 
         <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:14px;">
@@ -1315,6 +1315,19 @@
   </div>
 </div>
 
+<!-- Confirm Action Modal -->
+<div id="modalConfirm" class="modal-overlay hidden">
+  <div class="modal-box" style="max-width:400px;text-align:center;">
+    <div style="font-size:34px;margin-bottom:8px;">🗑️</div>
+    <div class="modal-title" id="confirmTitle" style="margin-bottom:8px;">تأكيد الحذف</div>
+    <div id="confirmMsg" style="font-size:13px;color:var(--muted);margin-bottom:18px;">هل أنت متأكد؟</div>
+    <div class="flex justify-between gap-2">
+      <button type="button" class="btn btn-outline" data-close="modalConfirm" style="flex:1;">إلغاء</button>
+      <button type="button" class="btn btn-danger" id="confirmYesBtn" style="flex:1;">نعم، احذف</button>
+    </div>
+  </div>
+</div>
+
 <!-- Image Preview Modal -->
 <div id="modalImage" class="modal-overlay hidden">
   <div class="modal-box" style="max-width:640px;text-align:center;">
@@ -1328,7 +1341,7 @@
 
 <script>
 (() => {
-  const STORE_KEY = 'sary_app_v2_data';
+  const STORE_KEY = 'sary_app_v4_team';
   const FB_KEY = 'sary_app_firebase_cfg';
   const DEFAULT_FIREBASE_CONFIG = {
     apiKey: "AIzaSyAhvPuIuuBzrKFeYQq8JlgwhosYsmu1oDs",
@@ -1348,72 +1361,11 @@
   function defaultData() {
     return {
       users: [
-        { id: 'u1', code: 'M1', name: 'أحمد عبد الله', username: 'manager1', password: '123', role: 'manager', title: 'مدير عام', color: '#0F766E' },
-        { id: 'u2', code: 'M2', name: 'عيسى سويلم', username: 'manager2', password: '123', role: 'manager', title: 'مدير المتابعة', color: '#0D5E58' },
-        { id: 'u3', code: '101', name: 'محمد حسن', username: 'mohamed', password: '123', role: 'employee', title: 'مسؤول صيانة وتشغيل', color: '#059669' },
-        { id: 'u4', code: '102', name: 'سارة علي', username: 'sara', password: '123', role: 'employee', title: 'مسؤول مراسلات إدارية', color: '#2563EB' },
-        { id: 'u5', code: '103', name: 'محمود إبراهيم', username: 'mahmoud', password: '123', role: 'employee', title: 'مفتش ميداني', color: '#7C3AED' },
-        { id: 'u6', code: '104', name: 'خالد فؤاد', username: 'khaled', password: '123', role: 'employee', title: 'مسؤول إمداد ومخازن', color: '#D97706' }
+        { id: 'u1', code: 'M1', name: 'عيسى سويلم', username: 'manager1', password: '123', role: 'manager', title: 'مدير النظام', color: '#0F766E', mustChangePassword: false }
       ],
-      tasks: [
-        {
-          id: 't1', seq: 1, title: 'مراجعة جرد مستودع المستلزمات', goal: 'حصر العجز والزيادة ورفع كشف موقع للإدارة المالية',
-          assigneeId: 'u6', type: 'monthly', createdDate: '2024-11-10', expectedSteps: 3, progress: 100, status: 'done',
-          lastUpdated: '2024-11-18',
-          steps: [
-            { day: 1, date: '2024-11-10 09:30', text: 'استلام خطاب الجرد السنوي وتشكيل اللجنة.', attachmentName: 'خطاب_الجرد.pdf', synced: true, state: 'progress', comment: '' },
-            { day: 2, date: '2024-11-14 13:15', text: 'إتمام الحصر الفعلي لجميع الأصناف ومطابقة الدفاتر.', attachmentName: 'كشف_الحصر.jpg', synced: true, state: 'progress', comment: 'ممتاز، يرجى توقيع أمين المخزن قبل الإغلاق.' },
-            { day: 3, date: '2024-11-18 11:00', text: 'تم تسليم الكشف الموقع واعتُمِد بالكامل من المالية.', attachmentName: 'اعتماد_الجرد.pdf', synced: true, state: 'done', comment: '' }
-          ]
-        },
-        {
-          id: 't2', seq: 2, title: 'تحديث سجل المراسلات الصادرة والواردة', goal: 'أرشفة خطابات عام 2025 رقميًا وربط كل خطاب بملفه',
-          assigneeId: 'u4', type: 'once', createdDate: '2025-05-03', expectedSteps: 4, progress: 100, status: 'done',
-          lastUpdated: '2025-05-12',
-          steps: [
-            { day: 1, date: '2025-05-03 10:00', text: 'جمع الملفات الورقية وفرزها حسب الشهر.', attachmentName: '', synced: true, state: 'progress', comment: '' },
-            { day: 2, date: '2025-05-07 12:40', text: 'مسح الخطابات ضوئيًا وفهرستها.', attachmentName: 'فهرس_مايو.pdf', synced: true, state: 'progress', comment: '' },
-            { day: 3, date: '2025-05-12 14:10', text: 'تم رفع الأرشيف ومطابقة جميع الأرقام وإغلاق المهمة.', attachmentName: 'محضر_الأرشفة.pdf', synced: true, state: 'done', comment: '' }
-          ]
-        },
-        {
-          id: 't3', seq: 3, title: 'إصلاح عطل السيارة رقم 418', goal: 'فحص العطل ومخاطبة الورش وتوفير التمويل وعودة السيارة للعمل',
-          assigneeId: 'u3', type: 'once', createdDate: '2026-12-18', expectedSteps: 5, progress: 60, status: 'waiting',
-          lastUpdated: '2026-12-23',
-          steps: [
-            { day: 1, date: '2026-12-18 08:45', text: 'استلام مذكرة السائق بوجود عطل في نظام التبريد وإرفاق صورتها.', attachmentName: 'مذكرة_السائق.jpg', synced: true, state: 'progress', comment: '' },
-            { day: 2, date: '2026-12-19 11:20', text: 'مخاطبة الورشة الفنية وإجراء الكشف المبدئي.', attachmentName: 'تقرير_الورشة.pdf', synced: true, state: 'progress', comment: '' },
-            { day: 3, date: '2026-12-23 12:00', text: 'رفع مذكرة توفير اعتماد مالي للحسابات — بانتظار موافقة الصرف.', attachmentName: 'مذكرة_المالية.pdf', synced: true, state: 'waiting', comment: 'تمت المراجعة، تابع رد الحسابات صباح الأحد.' }
-          ]
-        },
-        {
-          id: 't4', seq: 4, title: 'الرد على شكوى تأخر استلام الملاحظات الميدانية', goal: 'نزول معاينة ميدانية وإعداد محضر إثبات حالة وإرسال الرد الرسمي',
-          assigneeId: 'u5', type: 'once', createdDate: '2026-12-20', expectedSteps: 4, progress: 25, status: 'stalled',
-          lastUpdated: '2026-12-20',
-          steps: [
-            { day: 1, date: '2026-12-20 09:15', text: 'نزول معاينة ميدانية للموقع وتدوين الملاحظات الأولية.', attachmentName: 'محضر_معاينة.jpg', synced: true, state: 'progress', comment: 'برجاء سرعة رفع التقرير النهائي.' }
-          ]
-        },
-        {
-          id: 't5', seq: 5, title: 'متابعة التقرير الإداري الأسبوعي للفريق', goal: 'تجميع إنجازات الأسبوع من كل قسم ورفع ملخص منسق للمدير',
-          assigneeId: 'u4', type: 'weekly', createdDate: '2026-12-24', expectedSteps: 3, progress: 67, status: 'active',
-          lastUpdated: '2026-12-25',
-          steps: [
-            { day: 1, date: '2026-12-24 10:30', text: 'تجميع بيانات القسم الإداري والصيانة.', attachmentName: '', synced: true, state: 'progress', comment: '' },
-            { day: 2, date: '2026-12-25 14:00', text: 'صياغة المسودة الأولى وجاهزة للمراجعة النهائية.', attachmentName: 'مسودة_التقرير.pdf', synced: true, state: 'progress', comment: '' }
-          ]
-        }
-      ],
-      recurring: [
-        { id: 'r1', title: 'جولة تفقدية يومية على الجاهزية', goal: 'التأكد من جاهزية العمل وتسجيل أي معوقات فورًا', freq: 'daily', scheduleLabel: 'يوميًا الساعة 9:00 صباحًا', assigneeId: 'u5', active: true },
-        { id: 'r2', title: 'التقرير الأسبوعي لمتابعة المهام', goal: 'تلخيص المهام الجارية والمتأخرة ورفعه للمدير', freq: 'weekly', scheduleLabel: 'كل خميس نهاية الدوام', assigneeId: 'u4', active: true },
-        { id: 'r3', title: 'جرد شهري للمهمات وقطع الغيار', goal: 'مطابقة الرصيد الفعلي بالدفاتر ورفع مذكرة بالعجز', freq: 'monthly', scheduleLabel: 'يوم 25 من كل شهر', assigneeId: 'u6', active: true }
-      ],
-      notifications: [
-        { id: 'n1', target: 'manager', type: 'step', title: 'خطوة جديدة من سارة علي', body: 'أضافت خطوة في مهمة: متابعة التقرير الإداري الأسبوعي', taskId: 't5', date: '2026-12-25 14:00', read: false },
-        { id: 'n2', target: 'u5', type: 'comment', title: 'توجيه جديد من المدير', body: 'برجاء سرعة رفع التقرير النهائي لشكوى الملاحظات الميدانية.', taskId: 't4', date: '2026-12-22 10:15', read: false },
-        { id: 'n3', target: 'all', type: 'done', title: '🏆 اكتملت مهمة بنسبة 100%!', body: 'أتمّت سارة علي مهمة: تحديث سجل المراسلات الصادرة والواردة', taskId: 't2', date: '2025-05-12 14:10', read: true }
-      ]
+      tasks: [],
+      recurring: [],
+      notifications: []
     };
   }
 
@@ -1734,6 +1686,13 @@
     updateNetUI();
     updateNotifBadge();
     loadFbConfigInputs();
+    if (user.mustChangePassword) {
+      document.getElementById('passForm').reset();
+      document.getElementById('passErr').textContent = 'هذه كلمة مرور مؤقتة — يجب تعيين كلمة مرور جديدة خاصة بك الآن.';
+      document.getElementById('passErr').classList.remove('hidden');
+      document.getElementById('pOld').value = user.password;
+      openModal('modalPass');
+    }
   }
 
   document.getElementById('loginForm').onsubmit = e => {
@@ -2320,11 +2279,24 @@
         <td><code>${esc(u.username)}</code></td>
         <td>${esc(u.title)}</td>
         <td>
-          <button class="btn btn-outline btn-sm" data-edit-acc="${u.id}">✏️ تعديل / كلمة المرور</button>
+          <button class="btn btn-outline btn-sm" data-edit-acc="${u.id}">✏️ تعديل / كلمة مرور مؤقتة</button>
+          ${u.id !== currentUser.id ? `<button class="btn btn-danger btn-sm" data-del-acc="${u.id}" title="حذف الحساب">🗑️ حذف</button>` : ''}
         </td>
       </tr>
     `).join('');
     document.querySelectorAll('[data-edit-acc]').forEach(b => b.onclick = () => openAccountModal(b.dataset.editAcc));
+    document.querySelectorAll('[data-del-acc]').forEach(b => b.onclick = () => {
+      const uid = b.dataset.delAcc;
+      const u = state.users.find(x => x.id === uid);
+      if (!u) return;
+      askConfirm(`حذف حساب ${u.name}`, `سيتم حذف حساب الموظف "${u.name}" (@${u.username}) نهائيًا. هل أنت متأكد؟`, () => {
+        state.users = state.users.filter(x => x.id !== uid);
+        saveState();
+        renderAccounts();
+        renderTasks();
+        showToast(`✓ تم حذف حساب ${u.name}`, 'info');
+      });
+    });
   }
 
   function openAccountModal(editId) {
@@ -2368,8 +2340,8 @@
       if (u) Object.assign(u, payload);
       showToast('✓ تم تحديث بيانات الحساب', 'info');
     } else {
-      state.users.push({ id: 'u' + Date.now(), ...payload });
-      showToast('✓ تمت إضافة الحساب الجديد بنجاح', 'info');
+      state.users.push({ id: 'u' + Date.now(), ...payload, mustChangePassword: true });
+      showToast('✓ تمت إضافة الحساب بكلمة مرور مؤقتة (سيغيّرها عند أول دخول)', 'info');
     }
     saveState();
     closeModal('modalAccount');
@@ -2394,8 +2366,9 @@
       return;
     }
     currentUser.password = newP;
+    currentUser.mustChangePassword = false;
     const u = state.users.find(x => x.id === currentUser.id);
-    if (u) u.password = newP;
+    if (u) { u.password = newP; u.mustChangePassword = false; }
     saveState();
     closeModal('modalPass');
     showToast('✓ تم تغيير كلمة المرور بنجاح', 'info');
@@ -2515,11 +2488,25 @@
     };
     r.readAsText(f);
   };
+  let pendingConfirmAction = null;
+  function askConfirm(title, msg, onYes) {
+    document.getElementById('confirmTitle').textContent = title;
+    document.getElementById('confirmMsg').textContent = msg;
+    pendingConfirmAction = onYes;
+    openModal('modalConfirm');
+  }
+  document.getElementById('confirmYesBtn').onclick = () => {
+    const fn = pendingConfirmAction;
+    pendingConfirmAction = null;
+    closeModal('modalConfirm');
+    if (fn) fn();
+  };
+
   document.getElementById('resetDemoBtn').onclick = () => {
     state = defaultData();
     saveState();
     renderTasks(); renderRecurring(); renderAccounts();
-    showToast('↺ تمت إعادة ضبط البيانات التجريبية', 'info');
+    showToast('↺ تمت إعادة ضبط الحسابات الافتراضية', 'info');
   };
 
   function loadFbConfigInputs() {
