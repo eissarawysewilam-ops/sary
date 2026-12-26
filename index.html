@@ -834,6 +834,7 @@
   <!-- Desktop Tabs -->
   <nav class="tabs-bar" id="desktopTabs">
     <button class="tab-btn active" data-tab="tasks">📋 مسار المهام</button>
+    <button class="tab-btn" data-tab="side">📌 المهام الجانبية</button>
     <button class="tab-btn" data-tab="recurring">🔁 المهام الدورية</button>
     <button class="tab-btn manager-only" data-tab="memos">✉️ المخاطبات</button>
     <button class="tab-btn" data-tab="archive">🗂️ الأرشيف السنوي</button>
@@ -890,6 +891,19 @@
     </section>
 
     <!-- VIEW: RECURRING -->
+    <section id="view-side" class="hidden">
+      <div class="panel">
+        <div class="flex items-center justify-between wrap gap-2" style="margin-bottom:14px;">
+          <div>
+            <div class="panel-title">📌 المهام الجانبية الخاصة بي</div>
+            <div class="panel-sub">مهام شخصية تسجّلها لنفسك بعيدًا عن مسار العمل الرسمي، وتبقى خاصة بك ولا تدخل في تقييم الأداء الشهري.</div>
+          </div>
+          <button id="newSideTaskTabBtn" class="btn btn-primary btn-sm">＋ مهمة جانبية جديدة</button>
+        </div>
+        <div id="sideTasksContainer"></div>
+      </div>
+    </section>
+
     <section id="view-recurring" class="hidden">
       <div class="panel">
         <div class="flex items-center justify-between wrap gap-2" style="margin-bottom:12px;">
@@ -1051,6 +1065,7 @@
   <!-- Mobile Bottom Navigation -->
   <nav class="bottom-nav" id="mobileBottomNav">
     <button class="bnav-item active" data-tab="tasks"><span>📋</span><span>المهام</span></button>
+    <button class="bnav-item" data-tab="side"><span>📌</span><span>جانبية</span></button>
     <button class="bnav-item" data-tab="recurring"><span>🔁</span><span>الدورية</span></button>
     <button class="bnav-item manager-only" data-tab="memos"><span>✉️</span><span>مخاطبات</span></button>
     <button class="bnav-item" data-tab="archive"><span>🗂️</span><span>الأرشيف</span></button>
@@ -1091,6 +1106,10 @@
             <option value="monthly">شهرية ثابتة</option>
           </select>
         </div>
+      </div>
+      <div class="form-group" id="tSharedWrap">
+        <label class="form-label">👥 موظفون مشاركون (اختياري — لمهمة مشتركة بين موظف وأكثر)</label>
+        <div id="tSharedList" style="display:flex;flex-wrap:wrap;gap:6px;padding:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);max-height:110px;overflow:auto;"></div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <div class="form-group">
@@ -1689,6 +1708,7 @@
               updateNetUI();
               updateNotifBadge();
               if (activeTab === 'tasks') renderTasks();
+              if (activeTab === 'side') renderSideTasks();
               if (activeTab === 'memos' && typeof renderMemos === 'function') renderMemos();
               if (activeTab === 'recurring') renderRecurring();
               if (activeTab === 'archive') renderArchive();
@@ -1733,6 +1753,7 @@
         renderDemoButtons();
         renderAccounts();
         renderTasks();
+        renderSideTasks();
         if (typeof renderMemos === 'function') renderMemos();
         renderRecurring();
         renderArchive();
@@ -2001,13 +2022,14 @@
   // ===== TABS =====
   function switchTab(tab) {
     activeTab = tab;
-    ['tasks', 'recurring', 'memos', 'archive', 'reports', 'accounts'].forEach(t => {
+    ['tasks', 'side', 'recurring', 'memos', 'archive', 'reports', 'accounts'].forEach(t => {
       document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
     });
     document.querySelectorAll('#desktopTabs .tab-btn, #mobileBottomNav .bnav-item').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.tab === tab);
     });
     if (tab === 'tasks') renderTasks();
+    if (tab === 'side') renderSideTasks();
     if (tab === 'recurring') renderRecurring();
     if (tab === 'memos') renderMemos();
     if (tab === 'archive') renderArchive();
@@ -2023,15 +2045,22 @@
   function visibleTasksForUser() {
     let base;
     if (isSuperAdmin(currentUser)) {
-      base = state.tasks.filter(t => !t.isSideTask || t.assigneeId === currentUser.id);
+      base = state.tasks.filter(t => !t.isSideTask);
     } else if (isManagerUser(currentUser)) {
       const ids = getSubtreeIds(currentUser.id);
-      base = state.tasks.filter(t => ids.has(t.assigneeId) && (!t.isSideTask || t.assigneeId === currentUser.id));
+      base = state.tasks.filter(t => !t.isSideTask && (ids.has(t.assigneeId) || (Array.isArray(t.helperIds) && t.helperIds.some(hid => ids.has(hid)))));
     } else {
-      base = state.tasks.filter(t => t.assigneeId === currentUser.id || (Array.isArray(t.helperIds) && t.helperIds.includes(currentUser.id)));
+      base = state.tasks.filter(t => !t.isSideTask && (t.assigneeId === currentUser.id || (Array.isArray(t.helperIds) && t.helperIds.includes(currentUser.id))));
     }
     // CRITICAL REQUIREMENT: Fixed chronological order — OLDEST FIRST, always stays in place even when done!
     return [...base].sort((a, b) => a.createdDate.localeCompare(b.createdDate) || (a.seq - b.seq));
+  }
+
+  function sideTasksForUser() {
+    if (!currentUser) return [];
+    return state.tasks
+      .filter(t => !!t.isSideTask && t.assigneeId === currentUser.id)
+      .sort((a, b) => a.createdDate.localeCompare(b.createdDate) || (a.seq - b.seq));
   }
 
   function renderStats(list) {
@@ -2055,9 +2084,9 @@
     const emps = visibleUsersFor(currentUser).filter(u => u.id !== currentUser.id);
     const strip = document.getElementById('empFilterStrip');
     strip.innerHTML = `
-      <button class="emp-pill ${filterEmpId === 'all' ? 'active' : ''}" data-eid="all">الكل (${state.tasks.length})</button>
+      <button class="emp-pill ${filterEmpId === 'all' ? 'active' : ''}" data-eid="all">الكل (${visibleTasksForUser().length})</button>
       ${emps.map(e => {
-        const cnt = state.tasks.filter(t => t.assigneeId === e.id).length;
+        const cnt = state.tasks.filter(t => !t.isSideTask && t.assigneeId === e.id).length;
         return `<button class="emp-pill ${filterEmpId === e.id ? 'active' : ''}" data-eid="${e.id}">
           <span class="dot" style="background:${e.color}"></span>#${esc(e.code)} ${esc(e.name.split(' ')[0])} (${cnt})
         </button>`;
@@ -2081,7 +2110,7 @@
     const tp = document.getElementById('typeFilter').value;
 
     const filtered = allMine.filter(t => {
-      if (filterEmpId !== 'all' && t.assigneeId !== filterEmpId) return false;
+      if (filterEmpId !== 'all' && t.assigneeId !== filterEmpId && !(Array.isArray(t.helperIds) && t.helperIds.includes(filterEmpId))) return false;
       if (tp !== 'all' && t.type !== tp) return false;
       if (st !== 'all' && statusInfo(t).key !== st) return false;
       if (q && !(`${t.title} ${t.goal}`).toLowerCase().includes(q)) return false;
@@ -2130,6 +2159,7 @@
                   <span class="badge" style="background:${emp.color}18;color:${emp.color};">#${esc(emp.code)} ${esc(emp.name.split(' ')[0])}</span>
                 </div>
                 ${t.isSideTask ? `<span class="badge badge-gold">📌 جانبية</span>` : `<span class="badge badge-neutral">${typeLabel(t.type)}</span>`}
+                ${Array.isArray(t.helperIds) && t.helperIds.length ? `<span class="badge badge-info">👥 مشتركة (${t.helperIds.length + 1})</span>` : ''}
               </div>
               <div class="task-title">${esc(t.title)}</div>
               <div class="task-goal">🎯 ${esc(t.goal)}</div>
@@ -2152,6 +2182,7 @@
               <button class="btn btn-outline btn-sm" data-official="${t.id}">📄 ملف رسمي</button>
               ${isManagerUser(currentUser) && !t.isSideTask ? `<button class="btn btn-info btn-sm" data-handover="${t.id}">🔄 تحويل</button>` : ''}
               ${isManagerUser(currentUser) && !t.isSideTask ? `<button class="btn btn-outline btn-sm" data-wa-task="${t.id}" style="color:#059669;border-color:#A7F3D0;">📲 واتساب</button>` : ''}
+              ${!isManagerUser(currentUser) && !t.isSideTask ? `<button class="btn btn-outline btn-sm" data-wa-mgr="${t.id}" style="color:#059669;border-color:#A7F3D0;">📲 واتساب للمدير</button>` : ''}
               ${!isManagerUser(currentUser) && !t.isSideTask ? `<button class="btn btn-info btn-sm" data-emp-req="${t.id}">🙋 مساعدة / طلب تحويل</button>` : ''}
             </div>
             ${t.pendingTransfer && isManagerUser(currentUser) ? `
@@ -2214,7 +2245,97 @@
       const msg = `مرحبًا ${emp.name}،\nمتابعة من نظام *ساري | SARY* بخصوص المهمة #${t.seq}:\n📌 *${t.title}*\n🎯 الهدف: ${t.goal}\n📊 نسبة الإنجاز: ${t.progress}% (${si.label})\n\nللمتابعة وتحديث الخطوة ادخل عبر الرابط:\n${SARY_APP_URL}`;
       openWhatsAppMsg(emp, msg);
     });
+    container.querySelectorAll('[data-wa-mgr]').forEach(b => b.onclick = () => {
+      const t = state.tasks.find(x => x.id === b.dataset.waMgr);
+      if (!t) return;
+      let mgr = currentUser && currentUser.parentId ? state.users.find(u => u.id === currentUser.parentId) : null;
+      if (!mgr && t.createdBy) mgr = state.users.find(u => u.id === t.createdBy);
+      if (!mgr) mgr = state.users.find(u => u.role === 'super_admin' || u.role === 'manager');
+      if (!mgr) { showToast('لا يوجد مدير مرتبط بحسابك حاليًا', 'warn'); return; }
+      const si = statusInfo(t);
+      const lastStep = t.steps && t.steps.length ? t.steps[t.steps.length - 1].text : 'لم تُسجل خطوات بعد';
+      const msg = `مرحبًا ${mgr.name}،\nتحديث من *${currentUser.name}* عبر نظام *ساري | SARY* بخصوص المهمة #${t.seq}:\n📌 *${t.title}*\n📊 نسبة الإنجاز: ${t.progress}% (${si.label})\n📝 آخر خطوة: ${lastStep}\n\nللمتابعة والرد ادخل عبر الرابط:\n${SARY_APP_URL}`;
+      openWhatsAppMsg(mgr, msg);
+    });
     container.querySelectorAll('[data-comment-task]').forEach(b => b.onclick = () => openCommentModal(b.dataset.commentTask, Number(b.dataset.commentIdx)));
+    container.querySelectorAll('.step-thumb').forEach(img => {
+      img.onclick = () => {
+        document.getElementById('imgModalPreview').src = img.src;
+        document.getElementById('imgModalTitle').textContent = img.dataset.imgTitle || 'معاينة الصورة';
+        openModal('modalImage');
+      };
+    });
+  }
+
+  function renderSideTasks() {
+    const container = document.getElementById('sideTasksContainer');
+    if (!container) return;
+    const list = sideTasksForUser();
+    if (!list.length) {
+      container.innerHTML = `<div class="empty-state">
+        <div style="font-size:34px;margin-bottom:8px;">📌</div>
+        <div style="font-weight:800;margin-bottom:4px;">لا توجد مهام جانبية خاصة بك بعد</div>
+        <div style="font-size:12.5px;">سجّل لنفسك أي مهام شخصية أو إضافية هنا بعيدًا عن مسار العمل الرسمي وتقييم الأداء.</div>
+      </div>`;
+      return;
+    }
+    container.innerHTML = list.map(t => {
+      const si = statusInfo(t);
+      const barColor = t.progress >= 100 ? 'var(--success)' : (si.key === 'stalled' ? 'var(--danger)' : (t.status === 'waiting' ? 'var(--warn)' : 'var(--primary)'));
+      const stepsHtml = (t.steps || []).map((s, idx) => {
+        const cls = s.state === 'done' ? 'done' : (s.state === 'waiting' ? 'waiting' : 'progress');
+        return `
+          <div class="step-card ${cls}">
+            <div class="step-head">
+              <span class="step-day">يوم ${s.day}</span>
+              <span class="step-date">${esc(s.date)}</span>
+            </div>
+            <div class="step-text">${esc(s.text)}</div>
+            ${s.attachmentData ? `<img class="step-thumb" src="${s.attachmentData}" data-img-title="${esc(s.attachmentName || 'مرفق')}" alt="مرفق" />` : ''}
+            ${s.attachmentName && !s.attachmentData ? `<div class="step-attach">📎 ${esc(s.attachmentName)}</div>` : ''}
+            <div class="flex items-center justify-between wrap gap-1" style="margin-top:6px;">
+              ${s.synced ? `<span class="badge badge-success" style="font-size:10px;">☁️ متزامن</span>` : `<span class="badge badge-warn" style="font-size:10px;">⏳ بانتظار الشبكة</span>`}
+            </div>
+          </div>
+        `;
+      }).join('');
+      return `
+        <div class="task-row" style="border-right:4px solid #D97706;">
+          <div class="task-meta">
+            <div>
+              <div class="flex items-center gap-1 wrap" style="margin-bottom:6px;">
+                <span class="seq-badge">#${t.seq}</span>
+                <span class="badge badge-gold">📌 مهمة جانبية خاصة</span>
+                <span class="badge ${si.cls}">${si.label}</span>
+              </div>
+              <div class="task-title">${esc(t.title)}</div>
+              <div class="task-goal"><strong>الهدف:</strong> ${esc(t.goal)}</div>
+              ${Array.isArray(t.helperIds) && t.helperIds.length ? `<div style="font-size:11.5px;color:#1E40AF;font-weight:700;margin:4px 0 2px;">👥 بمشاركة: ${t.helperIds.map(hid => esc(getUser(hid).name)).join('، ')}</div>` : ''}
+              <div class="task-dates">📅 بدأت: ${esc(t.createdDate)} • 🕒 آخر تحديث: ${esc(t.lastUpdated)}</div>
+              <div class="progress-wrap">
+                <div class="progress-top"><span>نسبة الإنجاز</span><span style="color:${barColor};">${t.progress}%</span></div>
+                <div class="progress-bar-bg">
+                  <div class="progress-bar-fill" style="width:${t.progress}%;background:${barColor};"></div>
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 wrap" style="margin-top:8px;">
+              <button class="btn btn-primary btn-sm" data-side-step="${t.id}">＋ خطوة يومية</button>
+              <button class="btn btn-outline btn-sm" data-side-official="${t.id}">📄 ملف رسمي</button>
+            </div>
+          </div>
+          <div class="timeline-area">
+            ${stepsHtml}
+            <button class="add-step-tile" data-side-step="${t.id}">
+              <span style="font-size:22px;">＋</span>
+              <span>إضافة يوم جديد</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    container.querySelectorAll('[data-side-step]').forEach(b => b.onclick = () => openStepModal(b.dataset.sideStep));
+    container.querySelectorAll('[data-side-official]').forEach(b => b.onclick = () => openOfficialReport(b.dataset.sideOfficial));
     container.querySelectorAll('.step-thumb').forEach(img => {
       img.onclick = () => {
         document.getElementById('imgModalPreview').src = img.src;
@@ -2235,8 +2356,28 @@
     const cands = assignableUsersFor(currentUser);
     sel.innerHTML = cands.map(u => `<option value="${u.id}">#${esc(u.code)} — ${esc(u.name)} (${roleLabel(u.role)})</option>`).join('');
     sel.closest('.form-group').classList.remove('hidden');
+    const sharedWrap = document.getElementById('tSharedWrap');
+    const sharedList = document.getElementById('tSharedList');
+    const renderSharedOpts = () => {
+      if (!sharedList) return;
+      const primaryId = sel.value;
+      const others = cands.filter(u => u.id !== primaryId);
+      sharedList.innerHTML = others.length
+        ? others.map(u => `<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border:1px solid var(--border);border-radius:999px;background:#fff;font-size:12px;cursor:pointer;">
+            <input type="checkbox" class="t-shared-cb" value="${u.id}" />
+            <span style="width:7px;height:7px;border-radius:50%;background:${u.color || '#64748B'};display:inline-block;"></span>
+            <span>#${esc(u.code)} ${esc(u.name)}</span>
+          </label>`).join('')
+        : '<span style="font-size:11.5px;color:var(--muted);">لا يوجد موظفون آخرون لإضافتهم.</span>';
+    };
+    if (sharedWrap) sharedWrap.style.display = '';
+    renderSharedOpts();
+    sel.onchange = renderSharedOpts;
     document.getElementById('taskForm').reset();
     document.getElementById('tIsSideTask').value = '0';
+    const _ag = document.getElementById('tAssignee'); if (_ag && _ag.closest('.form-group')) _ag.closest('.form-group').style.display = '';
+    const _tg = document.getElementById('tType'); if (_tg && _tg.closest('.form-group')) _tg.closest('.form-group').style.display = '';
+    const _mt = document.querySelector('#modalTask .modal-title'); if (_mt) _mt.textContent = '➕ إضافة مهمة جديدة';
     document.getElementById('tDate').value = todayISO();
     openModal('modalTask');
   };
@@ -2246,6 +2387,7 @@
     sel.closest('.form-group').classList.add('hidden');
     document.getElementById('taskForm').reset();
     document.getElementById('tIsSideTask').value = '1';
+    const _sw = document.getElementById('tSharedWrap'); if (_sw) _sw.style.display = 'none';
     document.getElementById('tDate').value = todayISO();
     openModal('modalTask');
   };
@@ -2383,6 +2525,8 @@
       goal: document.getElementById('tGoal').value.trim(),
       assigneeId: document.getElementById('tIsSideTask').value === '1' ? currentUser.id : assigneeId,
       isSideTask: document.getElementById('tIsSideTask').value === '1',
+      helperIds: document.getElementById('tIsSideTask').value === '1' ? [] : Array.from(document.querySelectorAll('.t-shared-cb:checked')).map(cb => cb.value).filter(id => id && id !== assigneeId),
+      createdBy: currentUser.id,
       type: document.getElementById('tType').value,
       createdDate: document.getElementById('tDate').value || todayISO(),
       expectedSteps: Number(document.getElementById('tExpectedSteps').value) || 4,
@@ -2396,11 +2540,23 @@
       }] : []
     };
     state.tasks.push(task);
-    pushNotif(assigneeId, 'comment', 'مهمة جديدة موجّهة إليك', task.title, task.id);
+    if (!task.isSideTask) {
+      pushNotif(assigneeId, 'comment', 'مهمة جديدة موجّهة إليك', task.title, task.id);
+      if (Array.isArray(task.helperIds) && task.helperIds.length) {
+        task.helperIds.forEach(hid => {
+          pushNotif(hid, 'comment', `👥 تم إضافتك كمشارك في المهمة #${nextSeq}`, task.title, task.id);
+        });
+      }
+    }
     saveState();
     closeModal('modalTask');
-    renderTasks();
-    showToast(`✓ تمت إضافة المهمة #${nextSeq} في مكانها الزمني`, 'info');
+    if (task.isSideTask) {
+      switchTab('side');
+      showToast(`✓ تمت إضافة المهمة الجانبية #${nextSeq}`, 'info');
+    } else {
+      renderTasks();
+      showToast(task.helperIds.length ? `✓ تمت إضافة المهمة المشتركة #${nextSeq}` : `✓ تمت إضافة المهمة #${nextSeq} في مكانها الزمني`, 'info');
+    }
   };
 
   // Add Step + Voice-to-Text
@@ -3152,6 +3308,20 @@
   });
   document.getElementById('reportMonth').onchange = () => renderReports();
 
+  const sideTabBtn = document.getElementById('newSideTaskTabBtn');
+  if (sideTabBtn) {
+    sideTabBtn.onclick = () => {
+      document.getElementById('taskForm').reset();
+      document.getElementById('tIsSideTask').value = '1';
+      document.getElementById('tDate').value = todayISO();
+      const _ag = document.getElementById('tAssignee'); if (_ag && _ag.closest('.form-group')) _ag.closest('.form-group').style.display = 'none';
+      const _tg = document.getElementById('tType'); if (_tg && _tg.closest('.form-group')) _tg.closest('.form-group').style.display = 'none';
+      const _sw = document.getElementById('tSharedWrap'); if (_sw) _sw.style.display = 'none';
+      const mt = document.querySelector('#modalTask .modal-title');
+      if (mt) mt.textContent = '📌 إضافة مهمة جانبية خاصة';
+      openModal('modalTask');
+    };
+  }
   const forcePullBtn = document.getElementById('forcePullCloudBtn');
   if (forcePullBtn) forcePullBtn.onclick = () => forcePullFromCloud();
 
