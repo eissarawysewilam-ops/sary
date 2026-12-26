@@ -1028,6 +1028,7 @@
             📥 استيراد نسخة احتياطية
             <input type="file" id="importJsonInput" accept=".json" class="hidden" />
           </label>
+          <button id="forcePullCloudBtn" class="btn btn-outline btn-sm">☁️ استعادة من السحابة الآن</button>
         </div>
 
         <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:14px;">
@@ -1496,6 +1497,8 @@
   let fbDb = null;
   let fbConnected = false;
   let fbApplyingRemote = false;
+  let fbInitialSyncDone = false;
+  let hasLocalSavedData = false;
   let fbUnsub = null;
   const PALETTE = ['#0F766E', '#2563EB', '#7C3AED', '#D97706', '#DB2777', '#059669', '#EA580C', '#0891B2'];
 
@@ -1595,15 +1598,28 @@
   let soundOn = true;
 
   function loadState() {
-    try {
-      const raw = localStorage.getItem(STORE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.tasks)) return parsed;
-      }
-    } catch (e) {}
+    const keysToCheck = [STORE_KEY, 'sary_app_v3_clean', 'sary_app_v2_data'];
+    for (const k of keysToCheck) {
+      try {
+        const raw = localStorage.getItem(k);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.tasks) && parsed.users.length > 0) {
+            if (!Array.isArray(parsed.memos)) parsed.memos = [];
+            if (!Array.isArray(parsed.recurring)) parsed.recurring = [];
+            if (!Array.isArray(parsed.notifications)) parsed.notifications = [];
+            hasLocalSavedData = true;
+            if (k !== STORE_KEY) {
+              try { localStorage.setItem(STORE_KEY, JSON.stringify(parsed)); } catch (e) {}
+            }
+            return parsed;
+          }
+        }
+      } catch (e) {}
+    }
+    hasLocalSavedData = false;
     const d = defaultData();
-    saveState(d);
+    d.updatedAt = 0; // Never overwrite cloud data with empty fresh-load defaults!
     return d;
   }
 
@@ -1641,14 +1657,30 @@
         fbConnected = true;
         setCloudBadge('☁️ سحابي متصل', 'badge-success');
         if (!snap.exists) {
-          docRef.set({ ...state, updatedAt: Date.now() }).catch(() => {});
+          fbInitialSyncDone = true;
+          if (hasLocalSavedData && (state.users.length > 1 || state.tasks.length > 0)) {
+            docRef.set({ ...state, updatedAt: Date.now() }).catch(() => {});
+          }
           return;
         }
         const remote = snap.data();
         if (remote && Array.isArray(remote.users) && Array.isArray(remote.tasks)) {
-          if ((remote.updatedAt || 0) > (state.updatedAt || 0)) {
+          if (!Array.isArray(remote.memos)) remote.memos = [];
+          if (!Array.isArray(remote.recurring)) remote.recurring = [];
+          if (!Array.isArray(remote.notifications)) remote.notifications = [];
+          const remoteTs = remote.updatedAt || 0;
+          const localTs = state.updatedAt || 0;
+          const remoteHasMoreUsers = remote.users.length > (state.users || []).length;
+          const remoteHasMoreTasks = remote.tasks.length > (state.tasks || []).length;
+          const isFirstFreshPull = !fbInitialSyncDone && (
+            !hasLocalSavedData ||
+            localTs === 0 ||
+            (state.users.length <= 1 && (remoteHasMoreUsers || remoteHasMoreTasks))
+          );
+          if (isFirstFreshPull || remoteTs > localTs) {
             fbApplyingRemote = true;
             state = remote;
+            hasLocalSavedData = true;
             try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
             fbApplyingRemote = false;
             if (currentUser) {
@@ -1657,6 +1689,7 @@
               updateNetUI();
               updateNotifBadge();
               if (activeTab === 'tasks') renderTasks();
+              if (activeTab === 'memos' && typeof renderMemos === 'function') renderMemos();
               if (activeTab === 'recurring') renderRecurring();
               if (activeTab === 'archive') renderArchive();
               if (activeTab === 'reports') renderReports();
@@ -1666,6 +1699,7 @@
             }
           }
         }
+        fbInitialSyncDone = true;
       }, err => {
         fbConnected = false;
         setCloudBadge('☁️ محلي (تحقق من Firestore)', 'badge-warn');
@@ -1676,8 +1710,46 @@
     }
   }
 
+  function forcePullFromCloud() {
+    if (!fbDb) { showToast('⚠️ لا يوجد اتصال بـ Firebase حالياً', 'warn'); return; }
+    showToast('☁️ جارٍ جلب أحدث بيانات الفريق من السحابة...', 'info');
+    fbDb.collection('sary_workspace').doc('main').get().then(snap => {
+      if (!snap.exists) { showToast('⚠️ لا توجد بيانات محفوظة على السحابة بعد', 'warn'); return; }
+      const remote = snap.data();
+      if (remote && Array.isArray(remote.users) && remote.users.length > 0) {
+        if (!Array.isArray(remote.memos)) remote.memos = [];
+        if (!Array.isArray(remote.recurring)) remote.recurring = [];
+        if (!Array.isArray(remote.notifications)) remote.notifications = [];
+        fbApplyingRemote = true;
+        state = remote;
+        hasLocalSavedData = true;
+        fbInitialSyncDone = true;
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+        fbApplyingRemote = false;
+        if (currentUser) {
+          const refreshed = state.users.find(u => u.id === currentUser.id);
+          if (refreshed) currentUser = refreshed;
+        }
+        renderDemoButtons();
+        renderAccounts();
+        renderTasks();
+        if (typeof renderMemos === 'function') renderMemos();
+        renderRecurring();
+        renderArchive();
+        renderReports();
+        showToast(`✅ تم استرجاع ${state.users.length} حساب و ${state.tasks.length} مهمة من السحابة`, 'success');
+      } else {
+        showToast('⚠️ نسخة السحابة لا تحتوي على حسابات', 'warn');
+      }
+    }).catch(() => {
+      showToast('❌ تعذر الاتصال بالسحابة، تحقق من الإنترنت', 'warn');
+    });
+  }
+
   function pushToFirestore() {
     if (!fbDb || !simulatedOnline || fbApplyingRemote) return;
+    // Safety guard: never overwrite real cloud data before initial pull completes with empty defaults
+    if (!fbInitialSyncDone && state.users.length <= 1 && state.tasks.length === 0) return;
     try {
       fbDb.collection('sary_workspace').doc('main').set({ ...state, updatedAt: state.updatedAt || Date.now() })
         .then(() => { setCloudBadge('☁️ متزامن سحابيًا', 'badge-success'); })
@@ -1687,6 +1759,7 @@
 
   function saveState(obj = state) {
     obj.updatedAt = Date.now();
+    if (obj === state) hasLocalSavedData = true;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(obj)); } catch (e) {}
     if (obj === state) pushToFirestore();
   }
@@ -3078,6 +3151,9 @@
     document.getElementById(id).onchange = () => renderArchive();
   });
   document.getElementById('reportMonth').onchange = () => renderReports();
+
+  const forcePullBtn = document.getElementById('forcePullCloudBtn');
+  if (forcePullBtn) forcePullBtn.onclick = () => forcePullFromCloud();
 
   // Init
   renderDemoButtons();
