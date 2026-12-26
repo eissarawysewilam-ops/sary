@@ -753,6 +753,55 @@
       .modal-overlay { position: static; background: #fff; padding: 0; }
       .modal-box { max-width: 100%; max-height: none; box-shadow: none; padding: 0; }
     }
+  
+    /* Smart Month / Year Folders */
+    .smart-folder {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      margin-bottom: 12px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(15,23,42,0.03);
+    }
+    .smart-folder-year {
+      border-color: #CBD5E1;
+      background: #F8FAFC;
+    }
+    .smart-folder-month {
+      border-right: 4px solid var(--primary);
+    }
+    .smart-folder-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 13px 16px;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.15s ease;
+    }
+    .smart-folder-head:hover { background: rgba(15,118,110,0.04); }
+    .smart-folder-year > .smart-folder-head { background: linear-gradient(90deg, #F8FAFC, #F1F5F9); }
+    .sf-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 180px; }
+    .sf-icon { font-size: 20px; line-height: 1; }
+    .sf-title { font-size: 14.5px; font-weight: 800; color: var(--text); }
+    .sf-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .sf-metrics { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1; justify-content: flex-end; min-width: 210px; }
+    .sf-prog-wrap { min-width: 130px; max-width: 190px; flex: 1; }
+    .sf-prog-top { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; margin-bottom: 3px; }
+    .sf-prog-bg { height: 7px; background: #E2E8F0; border-radius: 999px; overflow: hidden; }
+    .sf-prog-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+    .sf-chevron { font-size: 12px; color: var(--muted); transition: transform 0.2s ease; padding: 4px; }
+    .smart-folder.open > .smart-folder-head .sf-chevron { transform: rotate(180deg); }
+    .smart-folder-body { display: none; padding: 12px 14px 4px; border-top: 1px solid var(--border); background: #FBFCFD; }
+    .smart-folder.open > .smart-folder-body { display: block; }
+    .sf-section-label {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      font-size: 12.5px; font-weight: 800; color: var(--primary);
+      padding: 6px 4px 8px; margin-top: 4px;
+    }
+
   </style>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -2123,7 +2172,22 @@
       return;
     }
 
-    container.innerHTML = filtered.map(t => {
+    const ARABIC_MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+    const monthLabelAr = ym => {
+      const [y, m] = String(ym).split('-');
+      const idx = Math.max(0, Math.min(11, (parseInt(m, 10) || 1) - 1));
+      return `${ARABIC_MONTHS[idx]} ${y}`;
+    };
+    const folderStats = list => {
+      const total = list.length;
+      const done = list.filter(t => (t.progress || 0) >= 100 || t.status === 'done').length;
+      const open = total - done;
+      const pct = total ? Math.round(list.reduce((s, t) => s + Number(t.progress || 0), 0) / total) : 0;
+      return { total, done, open, pct };
+    };
+    if (!window._saryOpenFolders) window._saryOpenFolders = new Set();
+
+    const renderSingleTaskCard = t => {
       const emp = getUser(t.assigneeId);
       const si = statusInfo(t);
       const barColor = t.progress >= 100 ? 'var(--success)' : t.status === 'waiting' ? 'var(--gold)' : si.key === 'stalled' ? 'var(--danger)' : emp.color;
@@ -2204,7 +2268,135 @@
           </div>
         </div>
       `;
-    }).join('');
+    };
+
+    // Group tasks automatically:
+    // - Current month tasks: stay visible immediately
+    // - Past months in current year: collapsed into Month Folder Cards
+    // - Past years: collapsed into Year Folder Cards containing Month Folder Cards
+    const nowMonthKey = todayISO().slice(0, 7);
+    const nowYearKey = nowMonthKey.slice(0, 4);
+    const currentMonthTasks = [];
+    const curYearMonths = new Map(); // ym -> tasks[]
+    const pastYears = new Map();     // year -> Map(ym -> tasks[])
+
+    filtered.forEach(t => {
+      const d = String(t.createdDate || todayISO());
+      const ym = d.slice(0, 7);
+      const yr = d.slice(0, 4);
+      if (ym === nowMonthKey) {
+        currentMonthTasks.push(t);
+      } else if (yr === nowYearKey) {
+        if (!curYearMonths.has(ym)) curYearMonths.set(ym, []);
+        curYearMonths.get(ym).push(t);
+      } else {
+        if (!pastYears.has(yr)) pastYears.set(yr, new Map());
+        const ymMap = pastYears.get(yr);
+        if (!ymMap.has(ym)) ymMap.set(ym, []);
+        ymMap.get(ym).push(t);
+      }
+    });
+
+    const autoExpand = !!q;
+    const renderMonthFolder = (ym, tasks) => {
+      const st = folderStats(tasks);
+      const fKey = 'm:' + ym;
+      const isOpen = autoExpand || window._saryOpenFolders.has(fKey);
+      const barCol = st.pct >= 100 ? 'var(--success)' : (st.open > 0 ? 'var(--primary)' : 'var(--success)');
+      return `
+        <div class="smart-folder smart-folder-month ${isOpen ? 'open' : ''}" data-folder-key="${fKey}">
+          <div class="smart-folder-head" data-toggle-folder="${fKey}">
+            <div class="sf-title-wrap">
+              <span class="sf-icon">📁</span>
+              <div>
+                <div class="sf-title">${monthLabelAr(ym)}</div>
+                <div class="sf-sub">${st.total} مهمة • مكتمل ${st.done} من ${st.total}</div>
+              </div>
+            </div>
+            <div class="sf-metrics">
+              ${st.open > 0 ? `<span class="badge badge-warn">⏳ ${st.open} غير مكتملة</span>` : `<span class="badge badge-success">✓ مكتمل بالكامل</span>`}
+              <div class="sf-prog-wrap">
+                <div class="sf-prog-top"><span>نسبة الانتهاء</span><span style="color:${barCol};">${st.pct}%</span></div>
+                <div class="sf-prog-bg"><div class="sf-prog-fill" style="width:${st.pct}%;background:${barCol};"></div></div>
+              </div>
+              <span class="sf-chevron">▼</span>
+            </div>
+          </div>
+          <div class="smart-folder-body">
+            ${tasks.map(renderSingleTaskCard).join('')}
+          </div>
+        </div>
+      `;
+    };
+
+    const parts = [];
+    // 1. Past Years (oldest first)
+    Array.from(pastYears.keys()).sort().forEach(yr => {
+      const ymMap = pastYears.get(yr);
+      const allYrTasks = [];
+      ymMap.forEach(arr => allYrTasks.push(...arr));
+      const st = folderStats(allYrTasks);
+      const yKey = 'y:' + yr;
+      const isOpen = autoExpand || window._saryOpenFolders.has(yKey);
+      const barCol = st.pct >= 100 ? 'var(--success)' : '#0F766E';
+      const innerMonths = Array.from(ymMap.keys()).sort().map(ym => renderMonthFolder(ym, ymMap.get(ym))).join('');
+      parts.push(`
+        <div class="smart-folder smart-folder-year ${isOpen ? 'open' : ''}" data-folder-key="${yKey}">
+          <div class="smart-folder-head" data-toggle-folder="${yKey}">
+            <div class="sf-title-wrap">
+              <span class="sf-icon">🗂️</span>
+              <div>
+                <div class="sf-title">أرشيف سنة ${yr}</div>
+                <div class="sf-sub">${ymMap.size} شهور • ${st.total} مهمة • مكتمل ${st.done} من ${st.total}</div>
+              </div>
+            </div>
+            <div class="sf-metrics">
+              ${st.open > 0 ? `<span class="badge badge-warn">⏳ ${st.open} غير مكتملة</span>` : `<span class="badge badge-success">✓ سنة مكتملة</span>`}
+              <div class="sf-prog-wrap">
+                <div class="sf-prog-top"><span>نسبة إنجاز السنة</span><span style="color:${barCol};">${st.pct}%</span></div>
+                <div class="sf-prog-bg"><div class="sf-prog-fill" style="width:${st.pct}%;background:${barCol};"></div></div>
+              </div>
+              <span class="sf-chevron">▼</span>
+            </div>
+          </div>
+          <div class="smart-folder-body">${innerMonths}</div>
+        </div>
+      `);
+    });
+
+    // 2. Past Months of Current Year (oldest first)
+    Array.from(curYearMonths.keys()).sort().forEach(ym => {
+      parts.push(renderMonthFolder(ym, curYearMonths.get(ym)));
+    });
+
+    // 3. Current Month Tasks (always visible!)
+    if (currentMonthTasks.length) {
+      const cst = folderStats(currentMonthTasks);
+      if (pastYears.size > 0 || curYearMonths.size > 0) {
+        parts.push(`<div class="sf-section-label">
+          <span>📅 مهام الشهر الحالي — ${monthLabelAr(nowMonthKey)} (${cst.total} مهمة)</span>
+          <span class="badge ${cst.pct >= 100 ? 'badge-success' : 'badge-info'}">نسبة الإنجاز: ${cst.pct}%</span>
+        </div>`);
+      }
+      parts.push(currentMonthTasks.map(renderSingleTaskCard).join(''));
+    }
+
+    container.innerHTML = parts.join('');
+
+    container.querySelectorAll('[data-toggle-folder]').forEach(head => {
+      head.onclick = () => {
+        const key = head.dataset.toggleFolder;
+        const card = head.closest('.smart-folder');
+        if (!card) return;
+        if (window._saryOpenFolders.has(key)) {
+          window._saryOpenFolders.delete(key);
+          card.classList.remove('open');
+        } else {
+          window._saryOpenFolders.add(key);
+          card.classList.add('open');
+        }
+      };
+    });
 
     container.querySelectorAll('[data-add-step]').forEach(b => b.onclick = () => openStepModal(b.dataset.addStep));
     container.querySelectorAll('[data-official]').forEach(b => b.onclick = () => openOfficialReport(b.dataset.official));
