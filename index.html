@@ -835,6 +835,7 @@
   <nav class="tabs-bar" id="desktopTabs">
     <button class="tab-btn active" data-tab="tasks">📋 مسار المهام</button>
     <button class="tab-btn" data-tab="recurring">🔁 المهام الدورية</button>
+    <button class="tab-btn manager-only" data-tab="memos">✉️ المخاطبات</button>
     <button class="tab-btn" data-tab="archive">🗂️ الأرشيف السنوي</button>
     <button class="tab-btn manager-only" data-tab="reports">🏆 تقرير الأداء الشهري</button>
     <button class="tab-btn manager-only" data-tab="accounts">👥 الفريق والربط السحابي</button>
@@ -877,6 +878,7 @@
           </div>
           <div class="flex items-center gap-2">
             <span class="badge badge-neutral">📅 الترتيب: الأقدم ← الأحدث (ثابت)</span>
+            <button id="newSideTaskBtn" class="btn btn-outline">📌 مهمة جانبية (لي)</button>
             <button id="newTaskBtn" class="btn btn-primary manager-only">＋ مهمة جديدة</button>
           </div>
         </div>
@@ -898,6 +900,20 @@
           <button id="newRecurringBtn" class="btn btn-primary manager-only">＋ إضافة مهمة دورية</button>
         </div>
         <div id="recurringGrid" class="cards-grid"></div>
+      </div>
+    </section>
+
+    <!-- VIEW: MEMOS (MANAGERS INTER-DEPARTMENT CORRESPONDENCE) -->
+    <section id="view-memos" class="hidden">
+      <div class="panel">
+        <div class="flex items-center justify-between wrap gap-2" style="margin-bottom:12px;">
+          <div>
+            <div class="panel-title">✉️ المخاطبات الرسمية بين مديري الإدارات</div>
+            <div class="panel-sub" style="margin-bottom:0;">مراسلات ومذكرات رسمية متبادلة بين المديرين (بدون تحويلها لمهمة) مع توثيق التاريخ والاطلاع والرد.</div>
+          </div>
+          <button id="newMemoBtn" class="btn btn-primary">＋ إرسال مخاطبة جديدة</button>
+        </div>
+        <div id="memosList" style="display:flex;flex-direction:column;gap:10px;"></div>
       </div>
     </section>
 
@@ -943,7 +959,7 @@
         <div class="flex items-center justify-between wrap gap-2" style="margin-bottom:14px;">
           <div>
             <div class="panel-title">🏆 تقرير الأداء الشهري للفريق</div>
-            <div class="panel-sub" style="margin-bottom:0;">تحديد الموظف الأكثر التزامًا وتنفيذًا ومقارنة نسب الإنجاز خلال الشهر المختار.</div>
+            <div class="panel-sub" style="margin-bottom:0;">تقييم نسبي عادل يراعي حجم العبء المسند (عدد المهام) + مجموع نسب الإنجاز + الخطوات اليومية — ويستثني المهام الجانبية.</div>
           </div>
           <div class="flex items-center gap-2 wrap">
             <input type="month" id="reportMonth" class="form-input" style="width:170px;" />
@@ -965,6 +981,7 @@
                 <th>المكتملة 100%</th>
                 <th>عدد الخطوات اليومية</th>
                 <th>متوسط الإنجاز</th>
+                <th>الدرجة النسبية العادلة</th>
                 <th>التقييم</th>
               </tr>
             </thead>
@@ -993,6 +1010,7 @@
                 <th>الدور</th>
                 <th>اسم المستخدم</th>
                 <th>المسمى الوظيفي</th>
+                <th>يتبع لـ</th>
                 <th>إجراءات</th>
               </tr>
             </thead>
@@ -1010,7 +1028,6 @@
             📥 استيراد نسخة احتياطية
             <input type="file" id="importJsonInput" accept=".json" class="hidden" />
           </label>
-          <button id="resetDemoBtn" class="btn btn-outline btn-sm">↺ إعادة ضبط الحسابات الافتراضية</button>
         </div>
 
         <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:14px;">
@@ -1034,6 +1051,7 @@
   <nav class="bottom-nav" id="mobileBottomNav">
     <button class="bnav-item active" data-tab="tasks"><span>📋</span><span>المهام</span></button>
     <button class="bnav-item" data-tab="recurring"><span>🔁</span><span>الدورية</span></button>
+    <button class="bnav-item manager-only" data-tab="memos"><span>✉️</span><span>مخاطبات</span></button>
     <button class="bnav-item" data-tab="archive"><span>🗂️</span><span>الأرشيف</span></button>
     <button class="bnav-item manager-only" data-tab="reports"><span>🏆</span><span>التقرير</span></button>
     <button class="bnav-item manager-only" data-tab="accounts"><span>👥</span><span>الفريق</span></button>
@@ -1049,6 +1067,7 @@
       <button class="close-x" data-close="modalTask">✕</button>
     </div>
     <form id="taskForm">
+      <input type="hidden" id="tIsSideTask" value="0" />
       <div class="form-group">
         <label class="form-label">عنوان المهمة</label>
         <input id="tTitle" class="form-input" placeholder="مثال: الرد على خطاب صيانة وحدة..." required />
@@ -1239,10 +1258,12 @@
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
         <div class="form-group">
-          <label class="form-label">الصلاحية</label>
+          <label class="form-label">المستوى الإداري</label>
           <select id="aRole" class="form-select">
             <option value="employee">موظف</option>
-            <option value="manager">مدير</option>
+            <option value="dept_manager">مدير إدارة</option>
+            <option value="general_manager">مدير عموم</option>
+            <option value="super_admin">مدير أعلى / مدير النظام</option>
           </select>
         </div>
         <div class="form-group">
@@ -1252,6 +1273,16 @@
         <div class="form-group">
           <label class="form-label">اللون المميز</label>
           <input id="aColor" type="color" class="form-input" style="height:40px;padding:4px;" />
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div class="form-group">
+          <label class="form-label">يتبع مباشرةً لـ (المدير المباشر)</label>
+          <select id="aParent" class="form-select"></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">رقم الواتساب (اختياري)</label>
+          <input id="aPhone" type="tel" class="form-input" placeholder="مثال: 01012345678" />
         </div>
       </div>
       <div class="flex justify-between gap-2">
@@ -1315,6 +1346,116 @@
   </div>
 </div>
 
+<!-- Task Handover Modal -->
+<div id="modalHandover" class="modal-overlay hidden">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title" id="handoverTitle">🔄 تحويل المهمة لموظف آخر</div>
+      <button class="close-x" data-close="modalHandover">✕</button>
+    </div>
+    <form id="handoverForm">
+      <input type="hidden" id="hTaskId" />
+      <div class="form-group">
+        <label class="form-label">تحويل المهمة إلى</label>
+        <select id="hNewAssignee" class="form-select" required></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">سبب التحويل (مثال: إجازة / نقل / إعادة توزيع)</label>
+        <input id="hReason" class="form-input" placeholder="مثال: قيام الموظف الأول بإجازة اعتيادية" required />
+      </div>
+      <div class="flex justify-between gap-2">
+        <button type="button" class="btn btn-outline" data-close="modalHandover">إلغاء</button>
+        <button type="submit" class="btn btn-primary">تأكيد التحويل وإشعار البديل</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Send Memo Modal -->
+<div id="modalMemo" class="modal-overlay hidden">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title">✉️ إرسال مخاطبة رسمية لمدير</div>
+      <button class="close-x" data-close="modalMemo">✕</button>
+    </div>
+    <form id="memoForm">
+      <div class="form-group">
+        <label class="form-label">إلى (المدير المستلم)</label>
+        <select id="mTo" class="form-select" required></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">موضوع المخاطبة</label>
+        <input id="mSubject" class="form-input" placeholder="مثال: بخصوص تنسيق أعمال الصيانة" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">نص المخاطبة</label>
+        <textarea id="mBody" class="form-textarea" placeholder="اكتب تفاصيل المذكرة أو المخاطبة الرسمية..." required></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">إرفاق صورة أو PDF (اختياري)</label>
+        <input type="file" id="mFile" class="form-input" accept="image/*,.pdf" />
+      </div>
+      <div class="flex justify-between gap-2">
+        <button type="button" class="btn btn-outline" data-close="modalMemo">إلغاء</button>
+        <button type="submit" class="btn btn-primary">إرسال المخاطبة</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Reply Memo Modal -->
+<div id="modalMemoReply" class="modal-overlay hidden">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title">↩️ الرد على المخاطبة</div>
+      <button class="close-x" data-close="modalMemoReply">✕</button>
+    </div>
+    <form id="memoReplyForm">
+      <input type="hidden" id="mrId" />
+      <div class="form-group">
+        <label class="form-label">نص الرد</label>
+        <textarea id="mrText" class="form-textarea" placeholder="اكتب الرد الرسمي على المخاطبة..." required></textarea>
+      </div>
+      <div class="flex justify-between gap-2">
+        <button type="button" class="btn btn-outline" data-close="modalMemoReply">إلغاء</button>
+        <button type="submit" class="btn btn-primary">إرسال الرد</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Employee Request Transfer or Help Modal -->
+<div id="modalEmpRequest" class="modal-overlay hidden">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title" id="empReqTitle">🙋 طلب تحويل أو مساعدة</div>
+      <button class="close-x" data-close="modalEmpRequest">✕</button>
+    </div>
+    <form id="empReqForm">
+      <input type="hidden" id="erTaskId" />
+      <div class="form-group">
+        <label class="form-label">نوع الطلب</label>
+        <select id="erType" class="form-select">
+          <option value="help">🤝 طلب مساعدة مباشرة من زميل</option>
+          <option value="transfer">🔄 طلب تحويل المهمة لزميل (بموافقة المدير)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">اختار الزميل</label>
+        <select id="erColleague" class="form-select" required></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">السبب أو التفاصيل</label>
+        <textarea id="erNote" class="form-textarea" placeholder="مثال: محتاج مساعدة في المعاينة / أو عندي إجازة غدًا..." required></textarea>
+      </div>
+      <div class="flex justify-between gap-2">
+        <button type="button" class="btn btn-outline" data-close="modalEmpRequest">إلغاء</button>
+        <button type="submit" class="btn btn-primary">إرسال الطلب</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Confirm Action Modal -->
 <div id="modalConfirm" class="modal-overlay hidden">
   <div class="modal-box" style="max-width:400px;text-align:center;">
@@ -1361,12 +1502,89 @@
   function defaultData() {
     return {
       users: [
-        { id: 'u1', code: 'M1', name: 'عيسى سويلم', username: 'manager1', password: '123', role: 'manager', title: 'مدير النظام', color: '#0F766E', mustChangePassword: false }
+        { id: 'u1', code: 'M1', name: 'عيسى سويلم', username: 'manager1', password: '123', role: 'super_admin', title: 'مدير النظام', color: '#0F766E', mustChangePassword: false }
       ],
       tasks: [],
       recurring: [],
-      notifications: []
+      notifications: [],
+      memos: []
     };
+  }
+
+
+  // ===== HIERARCHY HELPERS (backward-compatible with legacy 'manager') =====
+  function roleLevel(role) {
+    if (role === 'super_admin' || role === 'manager') return 4;
+    if (role === 'general_manager') return 3;
+    if (role === 'dept_manager') return 2;
+    return 1;
+  }
+  function isManagerUser(u) { return !!u && roleLevel(u.role) >= 2; }
+  function isSuperAdmin(u) { return !!u && roleLevel(u.role) >= 4; }
+  function roleLabel(role) {
+    return {
+      super_admin: 'مدير أعلى',
+      manager: 'مدير أعلى',
+      general_manager: 'مدير عموم',
+      dept_manager: 'مدير إدارة',
+      employee: 'موظف'
+    }[role] || 'موظف';
+  }
+  function roleBadgeCls(role) {
+    const lvl = roleLevel(role);
+    if (lvl >= 4) return 'badge-gold';
+    if (lvl === 3) return 'badge-info';
+    if (lvl === 2) return 'badge-success';
+    return 'badge-neutral';
+  }
+  function getSubtreeIds(rootId) {
+    const out = new Set([rootId]);
+    let added = true;
+    while (added) {
+      added = false;
+      state.users.forEach(u => {
+        if (u.parentId && out.has(u.parentId) && !out.has(u.id)) {
+          out.add(u.id);
+          added = true;
+        }
+      });
+    }
+    return out;
+  }
+  function visibleUsersFor(actor) {
+    if (isSuperAdmin(actor)) return state.users;
+    if (!isManagerUser(actor)) return [actor];
+    const ids = getSubtreeIds(actor.id);
+    return state.users.filter(u => ids.has(u.id));
+  }
+  function assignableUsersFor(actor) {
+    if (isSuperAdmin(actor)) return state.users.filter(u => u.id !== actor.id || state.users.length === 1);
+    const ids = getSubtreeIds(actor.id);
+    return state.users.filter(u => ids.has(u.id) && u.id !== actor.id);
+  }
+
+  // ===== WHATSAPP QUICK-SEND HELPERS =====
+  function formatWhatsAppNumber(phone) {
+    let digits = String(phone || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    if (digits.startsWith('01') && digits.length === 11) digits = '20' + digits.slice(1);
+    else if (digits.startsWith('1') && digits.length === 10) digits = '20' + digits;
+    return digits;
+  }
+  function openWhatsAppMsg(user, message) {
+    const num = formatWhatsAppNumber(user && user.phone);
+    if (!num) {
+      showToast(`أضف رقم واتساب لـ "${user ? user.name : 'المستخدم'}" من تبويب الفريق أولًا.`, 'warn');
+      return;
+    }
+    const url = `https://wa.me/${num}?text=${encodeURIComponent(message)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+  const SARY_APP_URL = 'https://eissarawysewilam-ops.github.io/sary/';
+
+  function ensureMemosArray() {
+    if (!Array.isArray(state.memos)) state.memos = [];
   }
 
   let state = loadState();
@@ -1673,11 +1891,11 @@
 
     document.getElementById('userAvatar').textContent = user.name.trim()[0];
     document.getElementById('userAvatar').style.background = user.color;
-    document.getElementById('userNameTop').textContent = `${user.name} (${user.role === 'manager' ? 'مدير' : '#' + user.code})`;
-    document.getElementById('roleSubtitle').textContent = user.role === 'manager' ? 'بوابة المدير — رؤية كاملة للفريق' : `بوابة الموظف #${user.code} — مهامك فقط`;
+    document.getElementById('userNameTop').textContent = `${user.name} (${roleLabel(user.role)})`;
+    document.getElementById('roleSubtitle').textContent = isManagerUser(user) ? `بوابة ${roleLabel(user.role)} — متابعة هرمية للفريق` : `بوابة الموظف #${user.code} — مهامك ومهامك الجانبية`;
 
     document.querySelectorAll('.manager-only').forEach(el => {
-      el.classList.toggle('hidden', user.role !== 'manager');
+      el.classList.toggle('hidden', !isManagerUser(user));
     });
 
     activeTab = 'tasks';
@@ -1710,7 +1928,7 @@
   // ===== TABS =====
   function switchTab(tab) {
     activeTab = tab;
-    ['tasks', 'recurring', 'archive', 'reports', 'accounts'].forEach(t => {
+    ['tasks', 'recurring', 'memos', 'archive', 'reports', 'accounts'].forEach(t => {
       document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
     });
     document.querySelectorAll('#desktopTabs .tab-btn, #mobileBottomNav .bnav-item').forEach(btn => {
@@ -1718,6 +1936,7 @@
     });
     if (tab === 'tasks') renderTasks();
     if (tab === 'recurring') renderRecurring();
+    if (tab === 'memos') renderMemos();
     if (tab === 'archive') renderArchive();
     if (tab === 'reports') renderReports();
     if (tab === 'accounts') renderAccounts();
@@ -1729,9 +1948,15 @@
 
   // ===== RENDER TASKS =====
   function visibleTasksForUser() {
-    const base = currentUser.role === 'manager'
-      ? state.tasks
-      : state.tasks.filter(t => t.assigneeId === currentUser.id);
+    let base;
+    if (isSuperAdmin(currentUser)) {
+      base = state.tasks.filter(t => !t.isSideTask || t.assigneeId === currentUser.id);
+    } else if (isManagerUser(currentUser)) {
+      const ids = getSubtreeIds(currentUser.id);
+      base = state.tasks.filter(t => ids.has(t.assigneeId) && (!t.isSideTask || t.assigneeId === currentUser.id));
+    } else {
+      base = state.tasks.filter(t => t.assigneeId === currentUser.id || (Array.isArray(t.helperIds) && t.helperIds.includes(currentUser.id)));
+    }
     // CRITICAL REQUIREMENT: Fixed chronological order — OLDEST FIRST, always stays in place even when done!
     return [...base].sort((a, b) => a.createdDate.localeCompare(b.createdDate) || (a.seq - b.seq));
   }
@@ -1753,8 +1978,8 @@
   }
 
   function renderEmpStrip() {
-    if (currentUser.role !== 'manager') return;
-    const emps = state.users.filter(u => u.role === 'employee');
+    if (!isManagerUser(currentUser)) return;
+    const emps = visibleUsersFor(currentUser).filter(u => u.id !== currentUser.id);
     const strip = document.getElementById('empFilterStrip');
     strip.innerHTML = `
       <button class="emp-pill ${filterEmpId === 'all' ? 'active' : ''}" data-eid="all">الكل (${state.tasks.length})</button>
@@ -1817,7 +2042,7 @@
                 : ''}
             ${s.comment ? `<div class="manager-comment" style="margin-top:8px;"><strong>توجيه المدير:</strong> ${esc(s.comment)}</div>` : ''}
           </div>
-          ${currentUser.role === 'manager' ? `<button class="btn btn-outline btn-sm" data-comment-task="${t.id}" data-comment-idx="${idx}" style="width:100%;">💬 توجيه / تعديل النسبة</button>` : ''}
+          ${isManagerUser(currentUser) && !t.isSideTask ? `<button class="btn btn-outline btn-sm" data-comment-task="${t.id}" data-comment-idx="${idx}" style="width:100%;">💬 توجيه / تعديل النسبة</button>` : ''}
         </div>
         <div class="step-arrow">←</div>
       `).join('');
@@ -1831,7 +2056,7 @@
                   <span class="task-seq">#${t.seq}</span>
                   <span class="badge" style="background:${emp.color}18;color:${emp.color};">#${esc(emp.code)} ${esc(emp.name.split(' ')[0])}</span>
                 </div>
-                <span class="badge badge-neutral">${typeLabel(t.type)}</span>
+                ${t.isSideTask ? `<span class="badge badge-gold">📌 جانبية</span>` : `<span class="badge badge-neutral">${typeLabel(t.type)}</span>`}
               </div>
               <div class="task-title">${esc(t.title)}</div>
               <div class="task-goal">🎯 ${esc(t.goal)}</div>
@@ -1852,7 +2077,19 @@
             <div class="flex items-center gap-1 wrap" style="margin-top:8px;">
               <button class="btn btn-primary btn-sm" data-add-step="${t.id}">＋ خطوة يومية</button>
               <button class="btn btn-outline btn-sm" data-official="${t.id}">📄 ملف رسمي</button>
+              ${isManagerUser(currentUser) && !t.isSideTask ? `<button class="btn btn-info btn-sm" data-handover="${t.id}">🔄 تحويل</button>` : ''}
+              ${isManagerUser(currentUser) && !t.isSideTask ? `<button class="btn btn-outline btn-sm" data-wa-task="${t.id}" style="color:#059669;border-color:#A7F3D0;">📲 واتساب</button>` : ''}
+              ${!isManagerUser(currentUser) && !t.isSideTask ? `<button class="btn btn-info btn-sm" data-emp-req="${t.id}">🙋 مساعدة / طلب تحويل</button>` : ''}
             </div>
+            ${t.pendingTransfer && isManagerUser(currentUser) ? `
+              <div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#FFFBEB;border:1px solid #FCD34D;font-size:11.5px;">
+                <div style="font-weight:800;color:#92400E;margin-bottom:4px;">📩 طلب تحويل من ${esc(getUser(t.pendingTransfer.fromId).name)} إلى ${esc(getUser(t.pendingTransfer.toId).name)}</div>
+                <div style="color:#78350F;margin-bottom:6px;">السبب: ${esc(t.pendingTransfer.note)}</div>
+                <div class="flex items-center gap-1">
+                  <button class="btn btn-primary btn-sm" data-approve-tr="${t.id}">✓ موافقة وتحويل</button>
+                  <button class="btn btn-danger btn-sm" data-reject-tr="${t.id}">✕ رفض</button>
+                </div>
+              </div>` : ''}
           </div>
           <div class="timeline-area">
             ${stepsHtml}
@@ -1867,6 +2104,43 @@
 
     container.querySelectorAll('[data-add-step]').forEach(b => b.onclick = () => openStepModal(b.dataset.addStep));
     container.querySelectorAll('[data-official]').forEach(b => b.onclick = () => openOfficialReport(b.dataset.official));
+    container.querySelectorAll('[data-handover]').forEach(b => b.onclick = () => openHandoverModal(b.dataset.handover));
+    container.querySelectorAll('[data-emp-req]').forEach(b => b.onclick = () => openEmpReqModal(b.dataset.empReq));
+    container.querySelectorAll('[data-approve-tr]').forEach(b => b.onclick = () => {
+      const t = state.tasks.find(x => x.id === b.dataset.approveTr);
+      if (!t || !t.pendingTransfer) return;
+      const oldEmp = getUser(t.pendingTransfer.fromId);
+      const newEmp = getUser(t.pendingTransfer.toId);
+      t.assigneeId = t.pendingTransfer.toId;
+      t.steps.push({
+        day: t.steps.length + 1,
+        date: nowFormatted(),
+        text: `✓ تمت موافقة ${currentUser.name} على تحويل المهمة من (${oldEmp.name}) إلى (${newEmp.name}) — السبب: ${t.pendingTransfer.note}`,
+        attachmentName: '', synced: simulatedOnline, state: t.status === 'done' ? 'done' : 'progress', comment: ''
+      });
+      pushNotif(newEmp.id, 'comment', `تم تحويل المهمة #${t.seq} إليك`, t.title, t.id);
+      pushNotif(oldEmp.id, 'step', `تمت الموافقة على طلب تحويل #${t.seq}`, `انتقلت إلى ${newEmp.name}`, t.id);
+      t.pendingTransfer = null;
+      t.lastUpdated = todayISO();
+      saveState(); renderTasks();
+      showToast(`✓ تم تحويل المهمة #${t.seq} إلى ${newEmp.name}`, 'info');
+    });
+    container.querySelectorAll('[data-reject-tr]').forEach(b => b.onclick = () => {
+      const t = state.tasks.find(x => x.id === b.dataset.rejectTr);
+      if (!t || !t.pendingTransfer) return;
+      pushNotif(t.pendingTransfer.fromId, 'comment', `تم رفض طلب تحويل #${t.seq}`, `تبقى المهمة معك — يرجى استكمالها`, t.id);
+      t.pendingTransfer = null;
+      saveState(); renderTasks();
+      showToast('تم رفض طلب التحويل وإشعار الموظف', 'warn');
+    });
+    container.querySelectorAll('[data-wa-task]').forEach(b => b.onclick = () => {
+      const t = state.tasks.find(x => x.id === b.dataset.waTask);
+      if (!t) return;
+      const emp = getUser(t.assigneeId);
+      const si = statusInfo(t);
+      const msg = `مرحبًا ${emp.name}،\nمتابعة من نظام *ساري | SARY* بخصوص المهمة #${t.seq}:\n📌 *${t.title}*\n🎯 الهدف: ${t.goal}\n📊 نسبة الإنجاز: ${t.progress}% (${si.label})\n\nللمتابعة وتحديث الخطوة ادخل عبر الرابط:\n${SARY_APP_URL}`;
+      openWhatsAppMsg(emp, msg);
+    });
     container.querySelectorAll('[data-comment-task]').forEach(b => b.onclick = () => openCommentModal(b.dataset.commentTask, Number(b.dataset.commentIdx)));
     container.querySelectorAll('.step-thumb').forEach(img => {
       img.onclick = () => {
@@ -1885,11 +2159,109 @@
   // New Task
   document.getElementById('newTaskBtn').onclick = () => {
     const sel = document.getElementById('tAssignee');
-    sel.innerHTML = state.users.filter(u => u.role === 'employee').map(u => `<option value="${u.id}">#${esc(u.code)} — ${esc(u.name)}</option>`).join('');
-    document.getElementById('tDate').value = todayISO();
+    const cands = assignableUsersFor(currentUser);
+    sel.innerHTML = cands.map(u => `<option value="${u.id}">#${esc(u.code)} — ${esc(u.name)} (${roleLabel(u.role)})</option>`).join('');
+    sel.closest('.form-group').classList.remove('hidden');
     document.getElementById('taskForm').reset();
+    document.getElementById('tIsSideTask').value = '0';
     document.getElementById('tDate').value = todayISO();
     openModal('modalTask');
+  };
+  document.getElementById('newSideTaskBtn').onclick = () => {
+    const sel = document.getElementById('tAssignee');
+    sel.innerHTML = `<option value="${currentUser.id}">${esc(currentUser.name)}</option>`;
+    sel.closest('.form-group').classList.add('hidden');
+    document.getElementById('taskForm').reset();
+    document.getElementById('tIsSideTask').value = '1';
+    document.getElementById('tDate').value = todayISO();
+    openModal('modalTask');
+  };
+
+
+  function openEmpReqModal(taskId) {
+    const t = state.tasks.find(x => x.id === taskId);
+    if (!t) return;
+    document.getElementById('erTaskId').value = taskId;
+    document.getElementById('empReqTitle').textContent = `🙋 طلب مساعدة / تحويل — #${t.seq}`;
+    const cols = state.users.filter(u => u.id !== currentUser.id && u.role === 'employee');
+    const cands = cols.length ? cols : state.users.filter(u => u.id !== currentUser.id);
+    document.getElementById('erColleague').innerHTML = cands.map(u => `<option value="${u.id}">#${esc(u.code)} — ${esc(u.name)}</option>`).join('');
+    document.getElementById('erNote').value = '';
+    openModal('modalEmpRequest');
+  }
+  document.getElementById('empReqForm').onsubmit = e => {
+    e.preventDefault();
+    const t = state.tasks.find(x => x.id === document.getElementById('erTaskId').value);
+    if (!t) return;
+    const type = document.getElementById('erType').value;
+    const colId = document.getElementById('erColleague').value;
+    const col = getUser(colId);
+    const note = document.getElementById('erNote').value.trim();
+
+    if (type === 'transfer') {
+      t.pendingTransfer = { fromId: currentUser.id, toId: colId, note, date: nowFormatted() };
+      t.steps.push({
+        day: t.steps.length + 1,
+        date: nowFormatted(),
+        text: `📩 طلب ${currentUser.name} تحويل المهمة إلى (${col.name}) — بانتظار موافقة المدير. السبب: ${note}`,
+        attachmentName: '', synced: simulatedOnline, state: 'waiting', comment: ''
+      });
+      pushNotif('manager', 'step', `طلب تحويل مهمة #${t.seq}`, `${currentUser.name} يطلب تحويلها إلى ${col.name}: ${note}`, t.id);
+      showToast('✓ تم إرسال طلب التحويل للمدير للموافقة', 'info');
+    } else {
+      if (!Array.isArray(t.helperIds)) t.helperIds = [];
+      if (!t.helperIds.includes(colId)) t.helperIds.push(colId);
+      t.steps.push({
+        day: t.steps.length + 1,
+        date: nowFormatted(),
+        text: `🤝 طلب ${currentUser.name} مساعدة مباشرة من الزميل (${col.name}): ${note}`,
+        attachmentName: '', synced: simulatedOnline, state: 'progress', comment: ''
+      });
+      pushNotif(colId, 'comment', `🤝 طلب مساعدة من ${currentUser.name}`, `${t.title}: ${note}`, t.id);
+      pushNotif('manager', 'step', `طلب مساعدة في مهمة #${t.seq}`, `${currentUser.name} استعان بالزميل ${col.name}`, t.id);
+      showToast(`✓ تم إرسال طلب المساعدة إلى ${col.name}`, 'info');
+    }
+    t.lastUpdated = todayISO();
+    saveState();
+    closeModal('modalEmpRequest');
+    renderTasks();
+  };
+
+  function openHandoverModal(taskId) {
+    const t = state.tasks.find(x => x.id === taskId);
+    if (!t) return;
+    document.getElementById('hTaskId').value = taskId;
+    document.getElementById('handoverTitle').textContent = `🔄 تحويل المهمة #${t.seq}: ${t.title}`;
+    const cands = visibleUsersFor(currentUser).filter(u => u.id !== t.assigneeId);
+    document.getElementById('hNewAssignee').innerHTML = cands.map(u => `<option value="${u.id}">#${esc(u.code)} — ${esc(u.name)} (${roleLabel(u.role)})</option>`).join('');
+    document.getElementById('hReason').value = '';
+    openModal('modalHandover');
+  }
+  document.getElementById('handoverForm').onsubmit = e => {
+    e.preventDefault();
+    const tid = document.getElementById('hTaskId').value;
+    const t = state.tasks.find(x => x.id === tid);
+    if (!t) return;
+    const newId = document.getElementById('hNewAssignee').value;
+    const reason = document.getElementById('hReason').value.trim();
+    const oldEmp = getUser(t.assigneeId);
+    const newEmp = getUser(newId);
+    t.assigneeId = newId;
+    t.lastUpdated = todayISO();
+    t.steps.push({
+      day: t.steps.length + 1,
+      date: nowFormatted(),
+      text: `🔄 تم تحويل المهمة من (${oldEmp.name}) إلى (${newEmp.name}) بواسطة ${currentUser.name} — السبب: ${reason}`,
+      attachmentName: '',
+      synced: simulatedOnline,
+      state: t.status === 'done' ? 'done' : 'progress',
+      comment: ''
+    });
+    pushNotif(newId, 'comment', `تم تحويل المهمة #${t.seq} إليك`, `${t.title} — لاستكمالها بدلًا من ${oldEmp.name}`, t.id);
+    saveState();
+    closeModal('modalHandover');
+    renderTasks();
+    showToast(`✓ تم تحويل المهمة #${t.seq} إلى ${newEmp.name}`, 'info');
   };
 
   function readFileAsDataUrl(file) {
@@ -1936,7 +2308,8 @@
       seq: nextSeq,
       title: document.getElementById('tTitle').value.trim(),
       goal: document.getElementById('tGoal').value.trim(),
-      assigneeId,
+      assigneeId: document.getElementById('tIsSideTask').value === '1' ? currentUser.id : assigneeId,
+      isSideTask: document.getElementById('tIsSideTask').value === '1',
       type: document.getElementById('tType').value,
       createdDate: document.getElementById('tDate').value || todayISO(),
       expectedSteps: Number(document.getElementById('tExpectedSteps').value) || 4,
@@ -2086,7 +2459,7 @@
 
   // ===== RECURRING TASKS =====
   function renderRecurring() {
-    const list = currentUser.role === 'manager'
+    const list = isManagerUser(currentUser)
       ? state.recurring
       : state.recurring.filter(r => r.assigneeId === currentUser.id);
     const grid = document.getElementById('recurringGrid');
@@ -2107,7 +2480,7 @@
             <div style="font-size:12px;color:#475569;margin-bottom:6px;">🎯 ${esc(r.goal)}</div>
             <div style="font-size:11px;color:var(--muted);">⏰ ${esc(r.scheduleLabel)}</div>
           </div>
-          ${currentUser.role === 'manager' ? `
+          ${isManagerUser(currentUser) ? `
             <div class="flex items-center gap-1" style="margin-top:8px;">
               <button class="btn btn-primary btn-sm" data-spawn="${r.id}">＋ توليد دورة الآن</button>
               <button class="btn btn-danger btn-sm" data-del-rec="${r.id}">حذف</button>
@@ -2173,14 +2546,136 @@
     showToast('✓ تمت إضافة المهمة الدورية الثابتة', 'info');
   };
 
+
+  // ===== INTER-DEPARTMENT MEMOS =====
+  function renderMemos() {
+    ensureMemosArray();
+    const list = state.memos.filter(m => isSuperAdmin(currentUser) || m.fromId === currentUser.id || m.toId === currentUser.id)
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const box = document.getElementById('memosList');
+    if (list.length === 0) {
+      box.innerHTML = `<div style="text-align:center;color:var(--muted);padding:26px;">لا توجد مخاطبات رسمية مسجلة حتى الآن.</div>`;
+      return;
+    }
+    box.innerHTML = list.map(m => {
+      const from = getUser(m.fromId);
+      const to = getUser(m.toId);
+      const isRecipient = m.toId === currentUser.id;
+      const stBadge = m.status === 'replied' ? '<span class="badge badge-success">تم الرد ✓</span>' : m.status === 'seen' ? '<span class="badge badge-info">تم الاطلاع</span>' : '<span class="badge badge-warn">مرسلة</span>';
+      return `
+        <div class="info-card" style="border-right:4px solid ${from.color};">
+          <div>
+            <div class="flex items-center justify-between wrap gap-1" style="margin-bottom:6px;">
+              <div class="flex items-center gap-1 wrap">
+                <strong>${esc(m.subject)}</strong>
+                ${stBadge}
+              </div>
+              <span style="font-size:11px;color:var(--muted);">${esc(m.date)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">من: <strong>${esc(from.name)}</strong> (${roleLabel(from.role)}) ← إلى: <strong>${esc(to.name)}</strong> (${roleLabel(to.role)})</div>
+            <div style="font-size:13px;color:var(--text);margin-bottom:6px;">${esc(m.body)}</div>
+            ${m.attachmentData && m.attachmentType && m.attachmentType.startsWith('image/') ? `<img src="${m.attachmentData}" class="step-thumb" style="max-width:220px;margin-top:6px;" data-img-title="${esc(m.attachmentName || 'مرفق')}" />` : m.attachmentName ? `<div class="step-attach">📎 ${esc(m.attachmentName)}</div>` : ''}
+            ${m.reply ? `<div class="manager-comment" style="margin-top:8px;"><strong>رد ${esc(to.name)}:</strong> ${esc(m.reply)} <small style="color:var(--muted);">(${esc(m.replyDate || '')})</small></div>` : ''}
+          </div>
+          <div class="flex items-center gap-1 wrap" style="margin-top:8px;">
+            <button class="btn btn-outline btn-sm" data-wa-memo="${m.id}" style="color:#059669;border-color:#A7F3D0;">📲 إرسال تنبيه واتساب</button>
+          </div>
+          ${isRecipient && m.status !== 'replied' ? `
+            <div class="flex items-center gap-1" style="margin-top:8px;">
+              ${m.status === 'sent' ? `<button class="btn btn-outline btn-sm" data-seen-memo="${m.id}">👁️ تم الاطلاع</button>` : ''}
+              <button class="btn btn-primary btn-sm" data-reply-memo="${m.id}">↩️ رد على المخاطبة</button>
+            </div>` : ''}
+        </div>
+      `;
+    }).join('');
+    box.querySelectorAll('[data-wa-memo]').forEach(b => {
+      b.onclick = () => {
+        const m = state.memos.find(x => x.id === b.dataset.waMemo);
+        if (!m) return;
+        const target = m.fromId === currentUser.id ? getUser(m.toId) : getUser(m.fromId);
+        const msg = `تحية طيبة ${target.name}،\n✉️ لديك مخاطبة رسمية على نظام *ساري | SARY*:\n*${m.subject}*\n${m.body}\n\nللاطلاع والرد:\n${SARY_APP_URL}`;
+        openWhatsAppMsg(target, msg);
+      };
+    });
+    box.querySelectorAll('[data-seen-memo]').forEach(b => {
+      b.onclick = () => {
+        const m = state.memos.find(x => x.id === b.dataset.seenMemo);
+        if (m) { m.status = 'seen'; saveState(); renderMemos(); }
+      };
+    });
+    box.querySelectorAll('[data-reply-memo]').forEach(b => {
+      b.onclick = () => {
+        document.getElementById('mrId').value = b.dataset.replyMemo;
+        document.getElementById('mrText').value = '';
+        openModal('modalMemoReply');
+      };
+    });
+    box.querySelectorAll('.step-thumb').forEach(img => {
+      img.onclick = () => {
+        document.getElementById('imgModalPreview').src = img.src;
+        document.getElementById('imgModalTitle').textContent = img.dataset.imgTitle || 'مرفق المخاطبة';
+        openModal('modalImage');
+      };
+    });
+  }
+  document.getElementById('newMemoBtn').onclick = () => {
+    const mgrs = state.users.filter(u => isManagerUser(u) && u.id !== currentUser.id);
+    if (mgrs.length === 0) {
+      showToast('أضف مديرًا آخر أولًا لتوجيه مخاطبة له.', 'warn');
+      return;
+    }
+    document.getElementById('mTo').innerHTML = mgrs.map(u => `<option value="${u.id}">${esc(u.name)} — ${roleLabel(u.role)}</option>`).join('');
+    document.getElementById('memoForm').reset();
+    openModal('modalMemo');
+  };
+  document.getElementById('memoForm').onsubmit = async e => {
+    e.preventDefault();
+    ensureMemosArray();
+    const att = await readFileAsDataUrl(document.getElementById('mFile').files[0]);
+    const toId = document.getElementById('mTo').value;
+    const subject = document.getElementById('mSubject').value.trim();
+    state.memos.push({
+      id: 'm' + Date.now(),
+      fromId: currentUser.id,
+      toId,
+      subject,
+      body: document.getElementById('mBody').value.trim(),
+      attachmentName: att ? att.name : '',
+      attachmentType: att ? att.type : '',
+      attachmentData: att ? att.data : null,
+      date: nowFormatted(),
+      status: 'sent',
+      reply: '',
+      replyDate: ''
+    });
+    pushNotif(toId, 'comment', `✉️ مخاطبة رسمية من ${currentUser.name}`, subject, '');
+    saveState();
+    closeModal('modalMemo');
+    renderMemos();
+    showToast('✓ تم إرسال المخاطبة الرسمية بنجاح', 'info');
+  };
+  document.getElementById('memoReplyForm').onsubmit = e => {
+    e.preventDefault();
+    const m = state.memos.find(x => x.id === document.getElementById('mrId').value);
+    if (!m) return;
+    m.reply = document.getElementById('mrText').value.trim();
+    m.replyDate = nowFormatted();
+    m.status = 'replied';
+    pushNotif(m.fromId, 'step', `↩️ تم الرد على مخاطبتك: ${m.subject}`, m.reply.slice(0, 60), '');
+    saveState();
+    closeModal('modalMemoReply');
+    renderMemos();
+    showToast('✓ تم إرسال الرد على المخاطبة', 'info');
+  };
+
   // ===== ARCHIVE =====
   function renderArchive() {
     const empSel = document.getElementById('archiveEmp');
-    if (currentUser.role === 'manager' && empSel.options.length === 0) {
+    if (isManagerUser(currentUser) && empSel.options.length === 0) {
       empSel.innerHTML = `<option value="all">كل الموظفين</option>` + state.users.filter(u => u.role === 'employee').map(u => `<option value="${u.id}">#${esc(u.code)} ${esc(u.name)}</option>`).join('');
     }
     const yr = document.getElementById('archiveYear').value;
-    const empF = currentUser.role === 'manager' ? (empSel.value || 'all') : 'all';
+    const empF = isManagerUser(currentUser) ? (empSel.value || 'all') : 'all';
     const q = document.getElementById('archiveSearch').value.trim().toLowerCase();
 
     const list = visibleTasksForUser().filter(t => {
@@ -2213,19 +2708,26 @@
 
   // ===== MONTHLY REPORT =====
   function renderReports() {
-    if (currentUser.role !== 'manager') return;
+    if (!isManagerUser(currentUser)) return;
     const mInput = document.getElementById('reportMonth');
     if (!mInput.value) mInput.value = todayISO().slice(0, 7);
     const monthPrefix = mInput.value;
 
-    const emps = state.users.filter(u => u.role === 'employee');
-    const rows = emps.map(e => {
-      const tasks = state.tasks.filter(t => t.assigneeId === e.id && (t.createdDate.startsWith(monthPrefix) || t.steps.some(s => s.date.startsWith(monthPrefix))));
+    const emps = visibleUsersFor(currentUser).filter(u => u.role === 'employee');
+    const rawRows = emps.map(e => {
+      const tasks = state.tasks.filter(t => !t.isSideTask && t.assigneeId === e.id && (t.createdDate.startsWith(monthPrefix) || t.steps.some(st => st.date.startsWith(monthPrefix))));
       const done = tasks.filter(t => t.progress >= 100 || t.status === 'done').length;
-      const stepsCount = tasks.reduce((s, t) => s + t.steps.filter(st => st.date.startsWith(monthPrefix)).length, 0);
-      const avg = tasks.length ? Math.round(tasks.reduce((s, t) => s + t.progress, 0) / tasks.length) : 0;
-      const score = done * 30 + stepsCount * 10 + avg;
-      return { emp: e, total: tasks.length, done, stepsCount, avg, score };
+      const stepsCount = tasks.reduce((sum, t) => sum + t.steps.filter(st => st.date.startsWith(monthPrefix)).length, 0);
+      const totalProgressPoints = tasks.reduce((sum, t) => sum + Number(t.progress || 0), 0);
+      const avg = tasks.length ? Math.round(totalProgressPoints / tasks.length) : 0;
+      return { emp: e, total: tasks.length, done, stepsCount, avg, totalProgressPoints };
+    });
+    const maxAssigned = Math.max(1, ...rawRows.map(r => r.total));
+    const rows = rawRows.map(r => {
+      // Fair Relative Score: accounts for actual workload share vs team's max workload + completion + daily steps
+      const workloadWeighted = r.totalProgressPoints; // e.g., 3/5 tasks done = 300 pts vs 1/1 = 100 pts
+      const fairScore = Math.round(((workloadWeighted / (maxAssigned * 100)) * 75) + (r.avg * 0.15) + Math.min(10, r.stepsCount * 2));
+      return { ...r, score: Math.min(100, fairScore) };
     }).sort((a, b) => b.score - a.score);
 
     const top = rows[0];
@@ -2246,8 +2748,9 @@
         <td>${r.total}</td>
         <td>${r.done}</td>
         <td>${r.stepsCount}</td>
-        <td><strong>${r.avg}%</strong></td>
-        <td>${r.avg >= 80 ? '<span class="badge badge-success">ممتاز</span>' : r.avg >= 50 ? '<span class="badge badge-info">جيد</span>' : '<span class="badge badge-warn">يحتاج متابعة</span>'}</td>
+        <td>${r.avg}%</td>
+        <td><strong style="color:var(--primary-dark);">${r.score} / 100</strong></td>
+        <td>${r.score >= 75 ? '<span class="badge badge-success">ممتاز</span>' : r.score >= 45 ? '<span class="badge badge-info">جيد</span>' : '<span class="badge badge-warn">يحتاج متابعة</span>'}</td>
       </tr>
     `).join('');
   }
@@ -2271,19 +2774,24 @@
 
   // ===== ACCOUNTS & CLOUD =====
   function renderAccounts() {
-    document.getElementById('accountsBody').innerHTML = state.users.map(u => `
+    const list = visibleUsersFor(currentUser);
+    document.getElementById('accountsBody').innerHTML = list.map(u => {
+      const parent = u.parentId ? getUser(u.parentId).name : '—';
+      const canEdit = isSuperAdmin(currentUser) || u.id === currentUser.id || roleLevel(currentUser.role) > roleLevel(u.role);
+      return `
       <tr>
         <td><span class="badge" style="background:${u.color}18;color:${u.color};">#${esc(u.code)}</span></td>
         <td><strong>${esc(u.name)}</strong></td>
-        <td>${u.role === 'manager' ? '<span class="badge badge-gold">مدير</span>' : '<span class="badge badge-neutral">موظف</span>'}</td>
-        <td><code>${esc(u.username)}</code></td>
+        <td><span class="badge ${roleBadgeCls(u.role)}">${roleLabel(u.role)}</span></td>
+        <td><code>${esc(u.username)}</code>${u.phone ? `<div style="font-size:10px;color:var(--success);margin-top:2px;">📲 ${esc(u.phone)}</div>` : ''}</td>
         <td>${esc(u.title)}</td>
+        <td>${esc(parent)}</td>
         <td>
-          <button class="btn btn-outline btn-sm" data-edit-acc="${u.id}">✏️ تعديل / كلمة مرور مؤقتة</button>
-          ${u.id !== currentUser.id ? `<button class="btn btn-danger btn-sm" data-del-acc="${u.id}" title="حذف الحساب">🗑️ حذف</button>` : ''}
+          ${canEdit ? `<button class="btn btn-outline btn-sm" data-edit-acc="${u.id}">✏️ تعديل / كلمة مرور مؤقتة</button>` : ''}
+          ${canEdit && u.id !== currentUser.id ? `<button class="btn btn-danger btn-sm" data-del-acc="${u.id}" title="حذف الحساب">🗑️ حذف</button>` : ''}
         </td>
-      </tr>
-    `).join('');
+      </tr>`;
+    }).join('');
     document.querySelectorAll('[data-edit-acc]').forEach(b => b.onclick = () => openAccountModal(b.dataset.editAcc));
     document.querySelectorAll('[data-del-acc]').forEach(b => b.onclick = () => {
       const uid = b.dataset.delAcc;
@@ -2303,14 +2811,30 @@
     const u = editId ? state.users.find(x => x.id === editId) : null;
     document.getElementById('aEditId').value = editId || '';
     document.getElementById('accModalTitle').textContent = u ? `تعديل حساب: ${u.name}` : '＋ إضافة موظف / مدير جديد';
+    const myLvl = roleLevel(currentUser.role);
+    const roleSel = document.getElementById('aRole');
+    const roleOpts = [
+      { v: 'employee', l: 'موظف', lvl: 1 },
+      { v: 'dept_manager', l: 'مدير إدارة', lvl: 2 },
+      { v: 'general_manager', l: 'مدير عموم', lvl: 3 },
+      { v: 'super_admin', l: 'مدير أعلى / مدير النظام', lvl: 4 }
+    ].filter(o => isSuperAdmin(currentUser) || o.lvl < myLvl);
+    roleSel.innerHTML = roleOpts.map(o => `<option value="${o.v}">${o.l}</option>`).join('');
+
+    const parentSel = document.getElementById('aParent');
+    const mgrs = state.users.filter(x => isManagerUser(x) && x.id !== editId);
+    parentSel.innerHTML = `<option value="">— (أعلى مستوى / بدون)</option>` + mgrs.map(x => `<option value="${x.id}">${esc(x.name)} (${roleLabel(x.role)})</option>`).join('');
+
     if (u) {
       document.getElementById('aName').value = u.name;
       document.getElementById('aTitle').value = u.title;
       document.getElementById('aUsername').value = u.username;
       document.getElementById('aPassword').value = u.password;
-      document.getElementById('aRole').value = u.role;
+      roleSel.value = (u.role === 'manager' ? 'super_admin' : u.role);
       document.getElementById('aCode').value = u.code;
       document.getElementById('aColor').value = u.color;
+      parentSel.value = u.parentId || '';
+      document.getElementById('aPhone').value = u.phone || '';
     } else {
       const empCodes = state.users.filter(x => /^\d+$/.test(x.code)).map(x => Number(x.code));
       const nextCode = empCodes.length ? Math.max(...empCodes) + 1 : 101;
@@ -2318,6 +2842,8 @@
       document.getElementById('aPassword').value = '123';
       document.getElementById('aCode').value = String(nextCode);
       document.getElementById('aColor').value = PALETTE[state.users.length % PALETTE.length];
+      parentSel.value = currentUser.id;
+      document.getElementById('aPhone').value = '';
     }
     openModal('modalAccount');
   }
@@ -2333,7 +2859,9 @@
       password: document.getElementById('aPassword').value,
       role: document.getElementById('aRole').value,
       code: document.getElementById('aCode').value.trim(),
-      color: document.getElementById('aColor').value
+      color: document.getElementById('aColor').value,
+      parentId: document.getElementById('aParent').value || '',
+      phone: document.getElementById('aPhone').value.trim()
     };
     if (editId) {
       const u = state.users.find(x => x.id === editId);
@@ -2502,12 +3030,7 @@
     if (fn) fn();
   };
 
-  document.getElementById('resetDemoBtn').onclick = () => {
-    state = defaultData();
-    saveState();
-    renderTasks(); renderRecurring(); renderAccounts();
-    showToast('↺ تمت إعادة ضبط الحسابات الافتراضية', 'info');
-  };
+
 
   function loadFbConfigInputs() {
     const cfg = getActiveFirebaseConfig();
